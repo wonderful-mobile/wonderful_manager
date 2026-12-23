@@ -9,7 +9,7 @@
   </p>
 </div>
 
-Built primarily for **Wonderful Kernel** on Google Pixel 9 series (`zumapro` / Tensor G4) and Samsung Exynos 9810 (`crownlte`, `star2lte`, `starlte`), and also works on **rooted stock and third-party Android kernels** (Qualcomm Snapdragon / Adreno, MediaTek, and generic ARM64) as well as read-only on non-rooted devices.
+Built primarily for **Wonderful Kernel** on Google Pixel 9 series (`zumapro` / Tensor G4), Samsung Exynos 9810 (`crownlte`, `star2lte`, `starlte`), and Samsung Galaxy A23 5G (`a23xq` / Snapdragon 695, `v0.9.0+`), and also works on **rooted or Shizuku-enabled stock and third-party Android kernels** (Qualcomm Snapdragon / Adreno, MediaTek, and generic ARM64) as well as read-only on non-rooted devices.
 
 > **Pre-1.0 status:** Releases follow SemVer (`1.0.0-beta1`, `1.0.0-beta2`, ...) until `1.0.0` stabilizes. Moving from earlier debug-signed alpha builds to `1.0.0-beta1` requires a one-time clean reinstall due to switching to the official release signing key.
 
