@@ -273,9 +273,13 @@ fun KernelUpdaterDialog(
     var appRelease by remember { mutableStateOf<AppReleaseInfo?>(null) }
     var appError by remember { mutableStateOf<String?>(null) }
 
-    val initialManifest = remember(wb?.url) {
+    val defaultOfficialManifest = remember(hw.deviceCodename, hw.deviceModel, wb?.device, wb?.variant, build.release) {
+        UpdateChecker.defaultKernelManifestUrl(hw)
+    }
+    val initialManifest = remember(wb?.url, defaultOfficialManifest) {
         store.kernelManifestUrl.ifBlank {
-            wb?.url?.takeIf { it.startsWith("https://") && it.endsWith(".json", ignoreCase = true) }.orEmpty()
+            wb?.url?.takeIf { it.startsWith("https://") && it.endsWith(".json", ignoreCase = true) }
+                ?: defaultOfficialManifest.orEmpty()
         }
     }
     var manifestUrl by remember { mutableStateOf(initialManifest) }
@@ -420,14 +424,31 @@ fun KernelUpdaterDialog(
                     value = manifestUrl,
                     onValueChange = { manifestUrl = it; manifestError = null },
                     label = { Text("Manifest JSON URL") },
-                    placeholder = { Text("https://.../kernel-manifest.json") },
+                    placeholder = { Text(defaultOfficialManifest ?: "https://.../kernel-manifest.json") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                if (defaultOfficialManifest != null && manifestUrl == defaultOfficialManifest) {
+                    Text(
+                        text = "Auto-filled official Wonderful manifest for ${wb?.device ?: hw.deviceCodename}.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else if (defaultOfficialManifest != null) {
+                    TextButton(
+                        onClick = {
+                            manifestUrl = defaultOfficialManifest
+                            store.kernelManifestUrl = ""
+                            manifestError = null
+                        },
+                    ) {
+                        Text("Use official Wonderful manifest")
+                    }
+                }
                 OutlinedButton(
                     enabled = manifestUrl.startsWith("https://") && !manifestChecking && !downloading,
                     onClick = {
-                        store.kernelManifestUrl = manifestUrl
+                        store.kernelManifestUrl = if (manifestUrl == defaultOfficialManifest) "" else manifestUrl
                         manifestChecking = true
                         manifestError = null
                         manifestInfo = null
@@ -440,21 +461,31 @@ fun KernelUpdaterDialog(
                     },
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text(if (manifestChecking) "Checking manifest..." else "Fetch kernel manifest")
+                    Text(if (manifestChecking) "Checking manifest..." else "Check kernel update")
                 }
                 manifestError?.let { err ->
                     Text(err, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 }
                 manifestInfo?.let { info ->
-                    val deviceMismatch = info.device.isNotBlank() &&
-                        !info.device.equals(hw.deviceCodename, ignoreCase = true) &&
-                        !info.device.equals(wb?.device, ignoreCase = true)
+                    val deviceMismatch = !UpdateChecker.matchesDevice(info.device, hw)
+                    val installedVerRaw = wb?.version ?: build.inferredVersion
+                    val kernelUpToDate = installedVerRaw != null &&
+                        UpdateChecker.compareSemVer(info.version, installedVerRaw) <= 0
                     Surface(
                         shape = MaterialTheme.shapes.medium,
                         color = if (deviceMismatch) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = if (kernelUpToDate) {
+                                    "Up to date (${info.version})"
+                                } else {
+                                    "Available: ${info.version} (${info.channel})"
+                                },
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (deviceMismatch) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.primary,
+                            )
                             InfoKeyValueRow("Manifest version", "${info.version} (${info.channel})", monospace = true)
                             if (info.device.isNotBlank()) InfoKeyValueRow("Device", info.device, monospace = true)
                             InfoKeyValueRow("Source", info.downloadUrl, monospace = true)

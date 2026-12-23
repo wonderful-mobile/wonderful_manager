@@ -7,6 +7,8 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import org.wonderful.kernelmanager.BuildConfig
+import org.wonderful.kernelmanager.hardware.HardwareProfile
+import org.wonderful.kernelmanager.hardware.RootMethod
 import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
@@ -37,6 +39,87 @@ data class KernelManifestInfo(
 object UpdateChecker {
     private const val MANAGER_RELEASES_API =
         "https://api.github.com/repos/wonderful-mobile/wonderful_manager/releases?per_page=5"
+    private const val OFFICIAL_MANIFEST_BASE =
+        "https://raw.githubusercontent.com/wonderful-mobile/website/main/pages/assets/manifests"
+
+    private val ZUMAPRO_CODENAMES = setOf("zumapro", "tokay", "caiman", "komodo", "comet", "tegu")
+
+    /**
+     * Resolves the official Wonderful Kernel JSON manifest URL for supported devices
+     * (Pixel 9 / zumapro, Exynos 9810 Note 9 / S9+ / S9, and Galaxy A23 5G / a23xq)
+     * matching the currently running device and root/SUSFS variant.
+     */
+    fun defaultKernelManifestUrl(hw: HardwareProfile): String? {
+        val wb = hw.features.build.wonderfulBuild
+        val rawDevice = (wb?.device ?: hw.deviceCodename).trim().lowercase()
+        val rawModel = hw.deviceModel.trim().uppercase()
+        val variantHint = listOfNotNull(
+            wb?.variant,
+            hw.features.build.release,
+        ).joinToString(" ").lowercase()
+
+        val hasSusfs = hw.features.hasSusfs || variantHint.contains("susfs")
+        val isVanilla = variantHint.contains("vanilla") || variantHint.contains("noroot") ||
+            (hw.features.rootMethod == RootMethod.NONE && !variantHint.contains("ksu") &&
+                !variantHint.contains("sukisu") && !variantHint.contains("bakasu"))
+        val isSukiSu = variantHint.contains("sukisu")
+        val isBakaSu = variantHint.contains("bakasu")
+
+        val manifestFile = when {
+            rawDevice in ZUMAPRO_CODENAMES || rawDevice.startsWith("zumapro") -> {
+                if (isVanilla) "zumapro-vanilla.json" else "zumapro.json"
+            }
+            rawDevice.startsWith("crownlte") || rawModel.contains("N960") -> {
+                when {
+                    isVanilla -> "exynos9810-crownlte-vanilla.json"
+                    isSukiSu -> "exynos9810-crownlte-sukisu.json"
+                    isBakaSu -> "exynos9810-crownlte-bakasu.json"
+                    else -> "exynos9810-crownlte.json"
+                }
+            }
+            rawDevice.startsWith("star2lte") || rawModel.contains("G965") -> {
+                when {
+                    isVanilla -> "exynos9810-star2lte-vanilla.json"
+                    isSukiSu -> "exynos9810-star2lte-sukisu.json"
+                    isBakaSu -> "exynos9810-star2lte-bakasu.json"
+                    else -> "exynos9810-star2lte.json"
+                }
+            }
+            rawDevice.startsWith("starlte") || rawModel.contains("G960") -> {
+                when {
+                    isVanilla -> "exynos9810-starlte-vanilla.json"
+                    isSukiSu -> "exynos9810-starlte-sukisu.json"
+                    isBakaSu -> "exynos9810-starlte-bakasu.json"
+                    else -> "exynos9810-starlte.json"
+                }
+            }
+            rawDevice.startsWith("a23xq") || rawModel.contains("A236") -> {
+                when {
+                    isVanilla -> "a23xq-vanilla.json"
+                    isSukiSu -> if (hasSusfs) "a23xq-sukisu-susfs.json" else "a23xq-sukisu.json"
+                    isBakaSu -> if (hasSusfs) "a23xq-bakasu-susfs.json" else "a23xq-bakasu.json"
+                    else -> if (hasSusfs) "a23xq-ksun-susfs.json" else "a23xq-ksun.json"
+                }
+            }
+            else -> return null
+        }
+        return "$OFFICIAL_MANIFEST_BASE/$manifestFile"
+    }
+
+    /**
+     * Returns true when a manifest's `device` target matches this hardware (accounting for
+     * Pixel 9 series codenames under `zumapro` and regional Samsung codename suffixes).
+     */
+    fun matchesDevice(manifestDevice: String, hw: HardwareProfile): Boolean {
+        val target = manifestDevice.trim().lowercase()
+        if (target.isEmpty()) return true
+        val wbDev = hw.features.build.wonderfulBuild?.device?.trim()?.lowercase().orEmpty()
+        val codename = hw.deviceCodename.trim().lowercase()
+        if (target == wbDev || target == codename) return true
+        if (target == "zumapro" && (codename in ZUMAPRO_CODENAMES || wbDev in ZUMAPRO_CODENAMES)) return true
+        if (codename.startsWith(target) || wbDev.startsWith(target)) return true
+        return false
+    }
 
     suspend fun checkManagerUpdates(): Result<AppReleaseInfo?> = withContext(Dispatchers.IO) {
         runCatching {
