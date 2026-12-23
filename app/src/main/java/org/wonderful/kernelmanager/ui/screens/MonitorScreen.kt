@@ -364,7 +364,7 @@ fun MonitorScreen(
                 item(key = "empty") {
                     TonalCard {
                         Text(
-                            text = if (state.hasRoot) "No matching processes." else "Grant root to inspect all system & app processes.",
+                            text = if (state.hasShellAccess) "No matching processes." else "Grant root or Shizuku to inspect all system & app processes.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -376,7 +376,7 @@ fun MonitorScreen(
                         proc = proc,
                         sortBy = sortBy,
                         showGpu = mon.gpuTopSupported,
-                        canAct = state.hasRoot && proc.canStop,
+                        canAct = state.hasShellAccess && proc.canStop,
                         onRequestStop = { pendingStop = proc },
                     )
                 }

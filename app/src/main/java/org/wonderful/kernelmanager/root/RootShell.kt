@@ -18,8 +18,17 @@ data class ShellResult(
     val ok: Boolean get() = exitCode == 0
 }
 
+enum class PrivilegeMode {
+    NONE,
+    SHIZUKU_SHELL,
+    SHIZUKU_ROOT,
+    SU_ROOT,
+}
+
 /**
- * Persistent root shell backed by a single interactive `su` session.
+ * Persistent privileged shell backed by a single interactive `su` session,
+ * with automatic fallback to Shizuku (`UserService`) in either root (`uid 0`)
+ * or ADB shell (`uid 2000`) mode.
  *
  * Uses POSIX/mksh shell built-ins (`read -r`, `echo`, `[ -e ]`) instead of
  * spawning external `cat` / `printf` binaries on every sysfs node, cutting
@@ -34,10 +43,20 @@ object RootShell {
     private var stdout: BufferedReader? = null
 
     @Volatile
-    var isRootAvailable: Boolean = false
+    var privilegeMode: PrivilegeMode = PrivilegeMode.NONE
         private set
 
-    private fun ensureSession(): Boolean {
+    val isRootAvailable: Boolean
+        get() = privilegeMode == PrivilegeMode.SU_ROOT || privilegeMode == PrivilegeMode.SHIZUKU_ROOT
+
+    /** True for full root (`su` or Shizuku root) as well as Shizuku ADB shell (`uid 2000`). */
+    val hasShellAccess: Boolean
+        get() = privilegeMode != PrivilegeMode.NONE
+
+    val isShizukuActive: Boolean
+        get() = privilegeMode == PrivilegeMode.SHIZUKU_ROOT || privilegeMode == PrivilegeMode.SHIZUKU_SHELL
+
+    private fun ensureSuSession(): Boolean {
         val proc = process
         if (proc != null && proc.isAlive && stdin != null && stdout != null) {
             return true
@@ -67,10 +86,26 @@ object RootShell {
     }
 
     suspend fun probeRoot(): Boolean {
-        val res = exec("id -u")
-        val rooted = res.ok && res.stdout.trim() == "0"
-        isRootAvailable = rooted
-        return rooted
+        val suRes = execViaSu("id -u")
+        if (suRes.ok && suRes.stdout.trim() == "0") {
+            privilegeMode = PrivilegeMode.SU_ROOT
+            return true
+        }
+        if (ShizukuBridge.hasPermission) {
+            val svc = ShizukuBridge.ensureBound()
+            if (svc != null) {
+                val uid = runCatching { svc.uid }.getOrDefault(-1)
+                if (uid == 0) {
+                    privilegeMode = PrivilegeMode.SHIZUKU_ROOT
+                    return true
+                } else if (uid > 0) {
+                    privilegeMode = PrivilegeMode.SHIZUKU_SHELL
+                    return false
+                }
+            }
+        }
+        privilegeMode = PrivilegeMode.NONE
+        return false
     }
 
     suspend fun execLocal(vararg args: String): ShellResult = withContext(Dispatchers.IO) {
@@ -87,8 +122,18 @@ object RootShell {
     }
 
     suspend fun exec(command: String): ShellResult = withContext(Dispatchers.IO) {
+        if (isShizukuActive) {
+            val res = ShizukuBridge.exec(command)
+            if (res.exitCode != -1 || !ShizukuBridge.hasPermission) {
+                return@withContext res
+            }
+        }
+        execViaSu(command)
+    }
+
+    private suspend fun execViaSu(command: String): ShellResult = withContext(Dispatchers.IO) {
         mutex.withLock {
-            if (!ensureSession()) {
+            if (!ensureSuSession()) {
                 return@withContext ShellResult(-1, "")
             }
             val token = "__WM_END_${seq.incrementAndGet()}__"
@@ -133,13 +178,13 @@ object RootShell {
             }
         } catch (_: Throwable) {
         }
-        if (!isRootAvailable) return@withContext null
+        if (!hasShellAccess) return@withContext null
         val res = exec("cat ${shellQuote(path)} 2>/dev/null")
         if (res.ok) res.stdout.trim() else null
     }
 
     /**
-     * Batch-reads sysfs/proc files in a single root shell round-trip.
+     * Batch-reads sysfs/proc files in a single privileged shell round-trip.
      * Single-line files use built-in `IFS= read -r` + `echo` (zero subprocess forks!).
      * Paths in [multilinePaths] use `cat` so multi-line proc files stay intact.
      */
@@ -148,7 +193,7 @@ object RootShell {
         multilinePaths: Set<String> = DEFAULT_MULTILINE_PATHS,
     ): Map<String, String> = withContext(Dispatchers.IO) {
         if (paths.isEmpty()) return@withContext emptyMap()
-        if (!isRootAvailable) {
+        if (!hasShellAccess) {
             val map = LinkedHashMap<String, String>(paths.size)
             for (p in paths) {
                 runCatching {
@@ -221,7 +266,7 @@ object RootShell {
      */
     suspend fun existsAll(paths: List<String>): Set<String> = withContext(Dispatchers.IO) {
         if (paths.isEmpty()) return@withContext emptySet()
-        if (!isRootAvailable) {
+        if (!hasShellAccess) {
             return@withContext paths.filterTo(LinkedHashSet()) {
                 runCatching { File(it).exists() }.getOrDefault(false)
             }
@@ -238,12 +283,12 @@ object RootShell {
 
     suspend fun exists(path: String): Boolean = withContext(Dispatchers.IO) {
         if (runCatching { File(path).exists() }.getOrDefault(false)) return@withContext true
-        if (!isRootAvailable) return@withContext false
+        if (!hasShellAccess) return@withContext false
         exec("[ -e ${shellQuote(path)} ]").ok
     }
 
     suspend fun listDir(path: String): List<String> = withContext(Dispatchers.IO) {
-        if (!isRootAvailable) {
+        if (!hasShellAccess) {
             return@withContext runCatching {
                 File(path).list()?.toList().orEmpty()
             }.getOrDefault(emptyList())

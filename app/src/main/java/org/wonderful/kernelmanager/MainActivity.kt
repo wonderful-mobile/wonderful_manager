@@ -1,5 +1,6 @@
 package org.wonderful.kernelmanager
 
+import android.content.pm.PackageManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -104,7 +105,9 @@ import org.wonderful.kernelmanager.data.ProfileImportPreview
 import org.wonderful.kernelmanager.data.ScriptAuditor
 import org.wonderful.kernelmanager.data.FlashTargetSlot
 import org.wonderful.kernelmanager.hardware.SocFamily
+import org.wonderful.kernelmanager.root.ShizukuBridge
 import org.wonderful.kernelmanager.ui.FlashStage
+import rikka.shizuku.Shizuku
 import org.wonderful.kernelmanager.ui.MainViewModel
 import org.wonderful.kernelmanager.ui.components.InfoKeyValueRow
 import org.wonderful.kernelmanager.ui.screens.AboutDialog
@@ -131,8 +134,28 @@ private data class NavTab(
 class MainActivity : ComponentActivity() {
     private val vm: MainViewModel by viewModels()
 
+    private val shizukuBinderReceivedListener = Shizuku.OnBinderReceivedListener {
+        vm.onShizukuStateChanged()
+    }
+
+    private val shizukuBinderDeadListener = Shizuku.OnBinderDeadListener {
+        ShizukuBridge.unbind()
+        vm.onShizukuStateChanged()
+    }
+
+    private val shizukuPermissionListener = Shizuku.OnRequestPermissionResultListener { requestCode, grantResult ->
+        if (requestCode == ShizukuBridge.PERMISSION_REQUEST_CODE) {
+            vm.onShizukuStateChanged(granted = grantResult == PackageManager.PERMISSION_GRANTED)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        runCatching {
+            Shizuku.addBinderReceivedListenerSticky(shizukuBinderReceivedListener)
+            Shizuku.addBinderDeadListener(shizukuBinderDeadListener)
+            Shizuku.addRequestPermissionResultListener(shizukuPermissionListener)
+        }
         enableEdgeToEdge()
         setContent {
             val state by vm.state.collectAsStateWithLifecycle()
@@ -140,6 +163,15 @@ class MainActivity : ComponentActivity() {
                 WonderfulApp(vm = vm, state = state)
             }
         }
+    }
+
+    override fun onDestroy() {
+        runCatching {
+            Shizuku.removeBinderReceivedListener(shizukuBinderReceivedListener)
+            Shizuku.removeBinderDeadListener(shizukuBinderDeadListener)
+            Shizuku.removeRequestPermissionResultListener(shizukuPermissionListener)
+        }
+        super.onDestroy()
     }
 }
 
@@ -483,6 +515,7 @@ private fun WonderfulApp(vm: MainViewModel, state: org.wonderful.kernelmanager.u
                         onOpenPower = { selectedTab = 3 },
                         onRequestFlashKernel = { launchFlashPicker(FlashTargetSlot.ACTIVE) },
                         onFlashDownloadedZip = { uri -> vm.inspectKernelZipUri(uri, FlashTargetSlot.ACTIVE) },
+                        onRequestShizuku = vm::requestShizukuPermission,
                     )
                     1 -> DeviceScreen(
                         state = state,

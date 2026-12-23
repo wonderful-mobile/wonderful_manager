@@ -149,8 +149,16 @@ object SystemDiagnostics {
     }
 
     suspend fun readLogs(source: KernelLogSource, maxLines: Int = 400): String = withContext(Dispatchers.IO) {
-        if (!RootShell.isRootAvailable) {
-            return@withContext "Root access is required to read kernel and system logs."
+        val canRead = when (source) {
+            KernelLogSource.LOGCAT -> RootShell.hasShellAccess
+            KernelLogSource.DMESG, KernelLogSource.PSTORE -> RootShell.isRootAvailable
+        }
+        if (!canRead) {
+            return@withContext if (source == KernelLogSource.LOGCAT) {
+                "Root or Shizuku access is required to read Android system logs."
+            } else {
+                "Root access (su or Shizuku in root mode) is required to read kernel logs."
+            }
         }
         val cmd = when (source) {
             KernelLogSource.DMESG ->

@@ -1438,7 +1438,7 @@ class KernelRepository(
     }
 
     suspend fun readAndroidDisplaySettings(): AndroidDisplaySettings {
-        if (!RootShell.isRootAvailable) return AndroidDisplaySettings()
+        if (!RootShell.hasShellAccess) return AndroidDisplaySettings()
         val out = RootShell.exec(
             """
             echo "MIN_RR=$(settings get system min_refresh_rate 2>/dev/null)"

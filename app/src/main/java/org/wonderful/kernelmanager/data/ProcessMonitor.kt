@@ -91,7 +91,7 @@ class ProcessMonitor(private val context: Context) {
             $gpuCmd
         """.trimIndent()
 
-        val raw = if (RootShell.isRootAvailable) {
+        val raw = if (RootShell.hasShellAccess) {
             RootShell.exec(cmd).stdout
         } else {
             RootShell.execLocal("sh", "-c", "echo '__MEM__'; grep -E '^(MemTotal|MemAvailable|Cached):' /proc/meminfo 2>/dev/null; echo '__PS__'; ps -A -o PID,UID,RSS,PCPU,NAME 2>/dev/null | tail -n +2").stdout
@@ -244,7 +244,7 @@ class ProcessMonitor(private val context: Context) {
     }
 
     suspend fun stopProcess(entry: ProcessEntry): Boolean {
-        if (!RootShell.isRootAvailable || !entry.canStop) return false
+        if (!RootShell.hasShellAccess || !entry.canStop) return false
         val pkg = entry.packageName ?: entry.name.substringBefore(':').takeIf { '.' in it }
         return if (pkg != null) {
             RootShell.exec("am force-stop ${RootShell.shellQuote(pkg)}").ok

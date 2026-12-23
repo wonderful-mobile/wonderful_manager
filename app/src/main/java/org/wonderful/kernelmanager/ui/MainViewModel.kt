@@ -41,7 +41,9 @@ import org.wonderful.kernelmanager.hardware.DeviceIdentifierReader
 import org.wonderful.kernelmanager.hardware.DeviceIdentifiers
 import org.wonderful.kernelmanager.hardware.HardwareDetector
 import org.wonderful.kernelmanager.hardware.HardwareProfile
+import org.wonderful.kernelmanager.root.PrivilegeMode
 import org.wonderful.kernelmanager.root.RootShell
+import org.wonderful.kernelmanager.root.ShizukuBridge
 import org.wonderful.kernelmanager.service.AppProfileService
 import org.wonderful.kernelmanager.ui.screens.PendingScriptReview
 import org.wonderful.kernelmanager.ui.theme.ThemeColorSource
@@ -88,6 +90,8 @@ data class FlashSessionState(
 data class MainUiState(
     val loading: Boolean = true,
     val hasRoot: Boolean = false,
+    val privilegeMode: PrivilegeMode = PrivilegeMode.NONE,
+    val shizukuNeedsPermission: Boolean = false,
     val profile: HardwareProfile? = null,
     val snapshot: LiveSnapshot? = null,
     val graphHistory: GraphHistory = GraphHistory(),
@@ -126,7 +130,11 @@ data class MainUiState(
     val appsLoading: Boolean = false,
     /** Kernel & system logs viewer modal. */
     val logViewerOpen: Boolean = false,
-)
+) {
+    /** True when either full root (`su` / Shizuku root) or Shizuku ADB shell (`uid 2000`) is active. */
+    val hasShellAccess: Boolean
+        get() = hasRoot || privilegeMode == PrivilegeMode.SHIZUKU_SHELL
+}
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val appContext = app.applicationContext
@@ -168,6 +176,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val gen = mutationGen.incrementAndGet()
             _state.update { it.copy(loading = true) }
             val rooted = RootShell.probeRoot()
+            val privMode = RootShell.privilegeMode
+            val shizukuNeedsPerm = !rooted && ShizukuBridge.needsPermission
             val hw = HardwareDetector.detect(appContext)
             val snap = runCatching { repo.poll(hw) }.getOrNull()
             val androidDisp = runCatching { repo.readAndroidDisplaySettings() }.getOrDefault(AndroidDisplaySettings())
@@ -196,6 +206,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     prev.copy(
                         loading = false,
                         hasRoot = rooted,
+                        privilegeMode = privMode,
+                        shizukuNeedsPermission = shizukuNeedsPerm,
                         profile = hw,
                         pkvmOverrideDisabled = resolvedPkvmDisabled,
                         snapshot = snap,
@@ -206,9 +218,35 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     )
                 }
             } else {
-                _state.update { it.copy(loading = false, hasRoot = rooted, profile = hw, pkvmOverrideDisabled = resolvedPkvmDisabled, androidDisplay = androidDisp, thermalMode = thermMode) }
+                _state.update {
+                    it.copy(
+                        loading = false,
+                        hasRoot = rooted,
+                        privilegeMode = privMode,
+                        shizukuNeedsPermission = shizukuNeedsPerm,
+                        profile = hw,
+                        pkvmOverrideDisabled = resolvedPkvmDisabled,
+                        androidDisplay = androidDisp,
+                        thermalMode = thermMode,
+                    )
+                }
             }
         }
+    }
+
+    fun requestShizukuPermission() {
+        if (ShizukuBridge.needsPermission) {
+            ShizukuBridge.requestPermission()
+        } else {
+            refreshHardware()
+        }
+    }
+
+    fun onShizukuStateChanged(granted: Boolean? = null) {
+        if (granted == false) {
+            _state.update { it.copy(message = "Shizuku permission denied") }
+        }
+        refreshHardware()
     }
 
     fun revealIdentifiers() {

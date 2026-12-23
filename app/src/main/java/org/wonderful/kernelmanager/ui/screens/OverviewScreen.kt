@@ -83,6 +83,7 @@ import org.wonderful.kernelmanager.R
 import org.wonderful.kernelmanager.data.ThermalMode
 import org.wonderful.kernelmanager.data.TuningProfile
 import org.wonderful.kernelmanager.hardware.RootMethod
+import org.wonderful.kernelmanager.root.PrivilegeMode
 import org.wonderful.kernelmanager.ui.MainUiState
 import org.wonderful.kernelmanager.ui.components.AlertBannerCard
 import org.wonderful.kernelmanager.ui.components.ChannelBadge
@@ -112,6 +113,7 @@ fun OverviewScreen(
     onOpenPower: () -> Unit,
     onRequestFlashKernel: () -> Unit,
     onFlashDownloadedZip: (Uri) -> Unit = {},
+    onRequestShizuku: () -> Unit = {},
 ) {
     val hw = state.profile ?: return
     val snap = state.snapshot
@@ -201,13 +203,18 @@ fun OverviewScreen(
                                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                                         ) {
                                             Icon(
-                                                imageVector = if (state.hasRoot) Icons.Rounded.CheckCircle else Icons.Rounded.GppBad,
+                                                imageVector = if (state.hasRoot || state.hasShellAccess) Icons.Rounded.CheckCircle else Icons.Rounded.GppBad,
                                                 contentDescription = null,
                                                 tint = heroFg,
                                                 modifier = Modifier.size(13.dp),
                                             )
                                             Text(
-                                                text = if (state.hasRoot) "Active" else "Read-only",
+                                                text = when (state.privilegeMode) {
+                                                    PrivilegeMode.SU_ROOT -> "Active"
+                                                    PrivilegeMode.SHIZUKU_ROOT -> "Shizuku Root"
+                                                    PrivilegeMode.SHIZUKU_SHELL -> "Shizuku ADB"
+                                                    PrivilegeMode.NONE -> "Read-only"
+                                                },
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = heroFg,
                                             )
@@ -312,15 +319,36 @@ fun OverviewScreen(
                                 )
                             }
                             Text(
-                                text = if (state.hasRoot) {
-                                    rootLabel(features) + (features.rootUapi?.let { " · UAPI $it" } ?: "")
-                                } else {
-                                    "Root not granted · read-only mode"
+                                text = when (state.privilegeMode) {
+                                    PrivilegeMode.SU_ROOT ->
+                                        rootLabel(features) + (features.rootUapi?.let { " · UAPI $it" } ?: "")
+                                    PrivilegeMode.SHIZUKU_ROOT ->
+                                        "Shizuku (Root) · " + rootLabel(features)
+                                    PrivilegeMode.SHIZUKU_SHELL ->
+                                        "Shizuku (ADB shell) · logs, display & process control"
+                                    PrivilegeMode.NONE ->
+                                        if (state.shizukuNeedsPermission) "Shizuku detected · tap Connect to authorize"
+                                        else "Root not granted · read-only mode"
                                 },
                                 style = MaterialTheme.typography.bodyMedium,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
+                        }
+                    }
+
+                    if (state.shizukuNeedsPermission) {
+                        FilledTonalButton(
+                            onClick = onRequestShizuku,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Icon(
+                                Icons.Rounded.AdminPanelSettings,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Connect with Shizuku")
                         }
                     }
 

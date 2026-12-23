@@ -91,6 +91,7 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+        aidl = true
     }
 
     composeOptions {
@@ -127,4 +128,6 @@ dependencies {
     // Installs the baseline profiles shipped inside Compose/Material3 at install
     // time, so first launches and scrolling run AOT-compiled instead of JIT.
     implementation("androidx.profileinstaller:profileinstaller:1.3.1")
+    implementation("dev.rikka.shizuku:api:13.1.5")
+    implementation("dev.rikka.shizuku:provider:13.1.5")
 }

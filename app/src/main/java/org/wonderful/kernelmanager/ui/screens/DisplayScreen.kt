@@ -264,7 +264,7 @@ fun DisplayScreen(
                     for ((label, v) in rrOptions) {
                         FilterChip(
                             selected = v == minCur,
-                            enabled = state.hasRoot,
+                            enabled = state.hasShellAccess,
                             onClick = { onApplyAndroidSetting("system", "min_refresh_rate", v, "min refresh rate ($label)") },
                             label = { Text(label) },
                         )
@@ -276,7 +276,7 @@ fun DisplayScreen(
                     for ((label, v) in rrOptions) {
                         FilterChip(
                             selected = v == peakCur,
-                            enabled = state.hasRoot,
+                            enabled = state.hasShellAccess,
                             onClick = { onApplyAndroidSetting("system", "peak_refresh_rate", v, "peak refresh rate ($label)") },
                             label = { Text(label) },
                         )
@@ -313,7 +313,7 @@ fun DisplayScreen(
                         val selected = kotlin.math.abs(curScale - (scaleVal.toFloatOrNull() ?: 1f)) < 0.05f
                         FilterChip(
                             selected = selected,
-                            enabled = state.hasRoot,
+                            enabled = state.hasShellAccess,
                             onClick = {
                                 onApplyAndroidSetting("global", "window_animation_scale", scaleVal, "animation scale ($label)")
                                 onApplyAndroidSetting("global", "transition_animation_scale", scaleVal, "transition scale ($label)")
