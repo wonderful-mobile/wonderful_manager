@@ -55,38 +55,103 @@ object UpdateChecker {
             }
             val arr = JSONArray(body)
             if (arr.length() == 0) return@runCatching null
-            val latest = arr.getJSONObject(0)
-            val tag = latest.optString("tag_name", "").trim()
-            val name = latest.optString("name", tag).ifBlank { tag }
-            val published = latest.optString("published_at", "").substringBefore('T')
-            val notes = latest.optString("body", "").trim()
-            val htmlUrl = latest.optString("html_url", "https://github.com/wonderful-mobile/wonderful_manager/releases")
-            val prerelease = latest.optBoolean("prerelease", false)
-            var apkUrl: String? = null
-            latest.optJSONArray("assets")?.let { assets ->
-                for (i in 0 until assets.length()) {
-                    val a = assets.getJSONObject(i)
-                    val aname = a.optString("name", "")
-                    if (aname.endsWith(".apk", ignoreCase = true)) {
-                        apkUrl = a.optString("browser_download_url", "").takeIf { it.startsWith("https://") }
-                        break
+            val cleanCur = BuildConfig.VERSION_NAME.removePrefix("v").removePrefix("V")
+            var bestRelease: AppReleaseInfo? = null
+            var bestTagClean = ""
+            for (idx in 0 until arr.length()) {
+                val rel = arr.getJSONObject(idx)
+                if (rel.optBoolean("draft", false)) continue
+                val tag = rel.optString("tag_name", "").trim()
+                val cleanTag = tag.removePrefix("v").removePrefix("V")
+                if (cleanTag.isEmpty()) continue
+                val name = rel.optString("name", tag).ifBlank { tag }
+                val published = rel.optString("published_at", "").substringBefore('T')
+                val notes = rel.optString("body", "").trim()
+                val htmlUrl = rel.optString("html_url", "https://github.com/wonderful-mobile/wonderful_manager/releases")
+                val prerelease = rel.optBoolean("prerelease", false)
+                var apkUrl: String? = null
+                rel.optJSONArray("assets")?.let { assets ->
+                    for (i in 0 until assets.length()) {
+                        val a = assets.getJSONObject(i)
+                        val aname = a.optString("name", "")
+                        if (aname.endsWith(".apk", ignoreCase = true)) {
+                            apkUrl = a.optString("browser_download_url", "").takeIf { it.startsWith("https://") }
+                            break
+                        }
                     }
                 }
+                val candidate = AppReleaseInfo(
+                    tagName = tag,
+                    title = name,
+                    publishedAt = published,
+                    notes = notes,
+                    htmlUrl = htmlUrl,
+                    apkDownloadUrl = apkUrl,
+                    isPrerelease = prerelease,
+                    isNewerThanInstalled = compareSemVer(cleanTag, cleanCur) > 0,
+                )
+                if (bestRelease == null || compareSemVer(cleanTag, bestTagClean) > 0) {
+                    bestRelease = candidate
+                    bestTagClean = cleanTag
+                }
             }
-            val cleanTag = tag.removePrefix("v").removePrefix("V")
-            val cleanCur = BuildConfig.VERSION_NAME.removePrefix("v").removePrefix("V")
-            val newer = cleanTag.isNotEmpty() && cleanTag != cleanCur
-            AppReleaseInfo(
-                tagName = tag,
-                title = name,
-                publishedAt = published,
-                notes = notes,
-                htmlUrl = htmlUrl,
-                apkDownloadUrl = apkUrl,
-                isPrerelease = prerelease,
-                isNewerThanInstalled = newer,
-            )
+            bestRelease
         }
+    }
+
+    /**
+     * Compares two SemVer 2.0.0 version strings (`MAJOR.MINOR.PATCH[-prerelease][+build]`).
+     * Returns > 0 when [a] is newer than [b], < 0 when older, 0 when equal in precedence.
+     * Falls back to non-empty string inequality if either version cannot be parsed.
+     */
+    internal fun compareSemVer(a: String, b: String): Int {
+        val pa = parseSemVer(a)
+        val pb = parseSemVer(b)
+        if (pa == null || pb == null) {
+            return if (a == b) 0 else if (a > b) 1 else -1
+        }
+        if (pa.major != pb.major) return pa.major.compareTo(pb.major)
+        if (pa.minor != pb.minor) return pa.minor.compareTo(pb.minor)
+        if (pa.patch != pb.patch) return pa.patch.compareTo(pb.patch)
+        // Per SemVer 2.0.0 section 11.3: a normal version has higher precedence than a pre-release.
+        if (pa.prerelease.isEmpty() && pb.prerelease.isEmpty()) return 0
+        if (pa.prerelease.isEmpty()) return 1
+        if (pb.prerelease.isEmpty()) return -1
+        val count = minOf(pa.prerelease.size, pb.prerelease.size)
+        for (i in 0 until count) {
+            val idA = pa.prerelease[i]
+            val idB = pb.prerelease[i]
+            if (idA == idB) continue
+            val numA = idA.toLongOrNull()
+            val numB = idB.toLongOrNull()
+            return when {
+                numA != null && numB != null -> numA.compareTo(numB)
+                numA != null -> -1 // Numeric identifiers always have lower precedence than non-numeric.
+                numB != null -> 1
+                else -> idA.compareTo(idB)
+            }
+        }
+        return pa.prerelease.size.compareTo(pb.prerelease.size)
+    }
+
+    private data class SemVer(
+        val major: Int,
+        val minor: Int,
+        val patch: Int,
+        val prerelease: List<String>,
+    )
+
+    private val SEMVER_REGEX = Regex(
+        """^[vV]?(\d+)\.(\d+)(?:\.(\d+))?(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$"""
+    )
+
+    private fun parseSemVer(raw: String): SemVer? {
+        val m = SEMVER_REGEX.matchEntire(raw.trim()) ?: return null
+        val major = m.groupValues[1].toIntOrNull() ?: return null
+        val minor = m.groupValues[2].toIntOrNull() ?: return null
+        val patch = m.groupValues[3].ifEmpty { "0" }.toIntOrNull() ?: return null
+        val pre = m.groupValues[4].takeIf { it.isNotEmpty() }?.split('.') ?: emptyList()
+        return SemVer(major, minor, patch, pre)
     }
 
     /**

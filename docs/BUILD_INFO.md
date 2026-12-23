@@ -20,15 +20,15 @@ One `key=value` per line. `#` starts a comment. Values may be wrapped in double
 quotes. Keys are case-insensitive.
 
 ```ini
-version=2.5.0
-channel=experimental    # stable | beta | alpha | experimental | nightly
+version=1.0.0-beta1
+channel=beta    # stable | beta | alpha | experimental | nightly
 developer=Phapoom Saksri
 github=blueskychan-dev
-build_date=2026-12-17 22:08 +0700
-commit=da67ebab
+build_date=2026-12-23 23:20 +0700
+commit=56ac9536
 variant=KSUN-SUSFS-NM-KVM
 device=zumapro
-url=https://miyabi.mindhas403.dev/files/
+url=https://github.com/wonderful-mobile/android_kernel_google_zumapro/releases
 key_id=blueskychan-dev
 signature=<base64-der-ecdsa-p256>
 ```

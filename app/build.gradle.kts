@@ -1,7 +1,30 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
 }
+
+val releaseKeystoreProps = Properties().apply {
+    val candidates = listOf(
+        rootProject.file("keystore.properties"),
+        file("${System.getProperty("user.home")}/.config/wonderful/manager-keystore.properties"),
+    )
+    candidates.firstOrNull { it.isFile }?.inputStream()?.use { load(it) }
+}
+
+fun signingProp(propKey: String, envKey: String): String? =
+    System.getenv(envKey)?.takeIf { it.isNotBlank() }
+        ?: releaseKeystoreProps.getProperty(propKey)?.takeIf { it.isNotBlank() }
+
+val releaseStoreFile = signingProp("storeFile", "WONDERFUL_KEYSTORE_FILE")?.let { file(it) }
+val releaseStorePassword = signingProp("storePassword", "WONDERFUL_KEYSTORE_PASSWORD")
+val releaseKeyAlias = signingProp("keyAlias", "WONDERFUL_KEY_ALIAS")
+val releaseKeyPassword = signingProp("keyPassword", "WONDERFUL_KEY_PASSWORD")
+val hasReleaseSigning = releaseStoreFile != null && releaseStoreFile.isFile &&
+    !releaseStorePassword.isNullOrEmpty() &&
+    !releaseKeyAlias.isNullOrEmpty() &&
+    !releaseKeyPassword.isNullOrEmpty()
 
 android {
     namespace = "org.wonderful.kernelmanager"
@@ -12,9 +35,23 @@ android {
         applicationId = "org.wonderful.kernelmanager"
         minSdk = 29
         targetSdk = 34
-        // Monotonic above legacy 20802 builds so existing installs upgrade in-place.
-        versionCode = 20903
-        versionName = "1.0.0-alpha.4"
+        // Monotonic above legacy 20802 / alpha builds so existing installs upgrade in-place.
+        versionCode = 20904
+        versionName = "1.0.0-beta1"
+    }
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = releaseStoreFile
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
+            }
+        }
     }
 
     buildTypes {
@@ -25,7 +62,12 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (hasReleaseSigning) {
+                signingConfigs.getByName("release")
+            } else {
+                logger.warn("WARNING: Release keystore not configured; signing release APK with debug key!")
+                signingConfigs.getByName("debug")
+            }
         }
         debug {
             isMinifyEnabled = false

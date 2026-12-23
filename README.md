@@ -3,7 +3,7 @@
   <h1>Wonderful Kernel Manager</h1>
   <p>Android kernel manager, hardware telemetry viewer, and AnyKernel3 flasher written in Kotlin and Jetpack Compose.</p>
   <p>
-    <a href="https://github.com/wonderful-mobile/wonderful_manager/releases"><img src="https://img.shields.io/badge/version-1.0.0--alpha.4-orange" alt="Version 1.0.0-alpha.4" /></a>
+    <a href="https://github.com/wonderful-mobile/wonderful_manager/releases"><img src="https://img.shields.io/badge/version-1.0.0--beta1-orange" alt="Version 1.0.0-beta1" /></a>
     <img src="https://img.shields.io/badge/Android-10%2B%20(API%2029%2B)-3DDC84" alt="Android 10+" />
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue" alt="License GPL-3.0" /></a>
   </p>
@@ -11,7 +11,7 @@
 
 Built primarily for **Wonderful Kernel** on Google Pixel 9 series (`zumapro` / Tensor G4) and Samsung Exynos 9810 (`crownlte`, `star2lte`, `starlte`), and also works on **rooted stock and third-party Android kernels** (Qualcomm Snapdragon / Adreno, MediaTek, and generic ARM64) as well as read-only on non-rooted devices.
 
-> **Pre-1.0 status:** Releases use `1.0.0-alpha.x` (then `1.0.0-beta.x`) until `1.0.0` stabilizes. Existing installs from earlier builds upgrade in place.
+> **Pre-1.0 status:** Releases follow SemVer (`1.0.0-beta1`, `1.0.0-beta2`, ...) until `1.0.0` stabilizes. Moving from earlier debug-signed alpha builds to `1.0.0-beta1` requires a one-time clean reinstall due to switching to the official release signing key.
 
 ## Screenshots
 
